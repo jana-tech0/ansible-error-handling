@@ -1,0 +1,66 @@
+---
+- name: Ansible Error Handling Demo
+  hosts: all
+  become: yes
+
+  tasks:
+
+    - name: Check roboshop user
+      command: id roboshop
+      register: user_check
+      ignore_errors: yes
+      changed_when: false
+
+    - name: Print user information
+      debug:
+        var: user_check.rc
+
+    - name: Create roboshop user if not exists
+      user:
+        name: roboshop
+      when: user_check.rc != 0
+
+    - name: Check disk utilization
+      shell: df -h / | tail -1 | awk '{print $5}' | sed 's/%//'
+      register: disk_usage
+      changed_when: false
+
+    - name: Validate disk utilization
+      debug:
+        msg: "Disk Usage = {{ disk_usage.stdout }} %"
+      failed_when: disk_usage.stdout | int > 80
+
+    - block:
+
+        - name: Install nginx
+          package:
+            name: nginx
+            state: present
+
+        - name: Start nginx
+          service:
+            name: nginx
+            state: started
+
+      rescue:
+
+        - name: Nginx installation failed
+          debug:
+            msg: "Nginx installation/startup failed"
+
+      always:
+
+        - name: Deployment status
+          debug:
+            msg: "Nginx deployment task completed"
+
+    - name: Wait for nginx service
+      command: systemctl is-active nginx
+      register: nginx_status
+      until: nginx_status.stdout == "active"
+      retries: 5
+      delay: 10
+
+    - name: Print nginx status
+      debug:
+        msg: "Nginx is running successfully"
